@@ -1,19 +1,19 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, Image, SafeAreaView } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, Image } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { THEME } from '../../constants/theme';
 import { Camera, ChevronLeft, ChevronRight, Upload, Car, Gavel, ScanBarcode, CheckCircle, XCircle } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '../../services/supabase';
 import { useAuthStore } from '../../store/authStore';
 
-
-
 type Step = 'type' | 'details' | 'photos' | 'review';
 type AdType = 'direct' | 'auction' | 'parts';
 
 export default function PostAdScreen() {
     const navigation = useNavigation();
+    const insets = useSafeAreaInsets();
     const [step, setStep] = useState<Step>('type');
     const [adType, setAdType] = useState<AdType | null>(null);
     const [images, setImages] = useState<string[]>([]);
@@ -29,8 +29,15 @@ export default function PostAdScreen() {
     // Detailed Specs
     const [color, setColor] = useState('');
     const [fuel, setFuel] = useState('');
-    const [transmission, setTransmission] = useState('');
+    const [transmission, setTransmission] = useState('Automatic');
     const [engine, setEngine] = useState('');
+
+    // New Fields
+    const [drivetrain, setDrivetrain] = useState('FWD');
+    const [seats, setSeats] = useState('5');
+    const [bodyType, setBodyType] = useState('Sedan');
+    const [steeringSide, setSteeringSide] = useState<string>('RHD');
+    const [features, setFeatures] = useState<string[]>([]);
 
     const handleNext = () => {
         if (step === 'type') {
@@ -87,6 +94,12 @@ export default function PostAdScreen() {
                 transmission,
                 category: adType === 'auction' ? 'auction' : 'used', // Basic mapping
                 is_auction: adType === 'auction',
+                // New Fields
+                drivetrain,
+                seats: parseInt(seats) || 5,
+                body_type: bodyType,
+                steering_side: steeringSide,
+                engine_size: engine,
             };
 
             const partData = {
@@ -151,8 +164,11 @@ export default function PostAdScreen() {
                 type: `image/${ext}`
             } as any);
 
+            // Determine bucket based on ad type
+            const bucketName = adType === 'parts' ? 'parts' : 'vehicles';
+
             const { data, error } = await supabase.storage
-                .from('vehicles') // Use vehicles bucket
+                .from(bucketName) // Use dynamic bucket
                 .upload(fileName, formData, {
                     contentType: `image/${ext}`,
                 });
@@ -161,7 +177,7 @@ export default function PostAdScreen() {
 
             // Get Public URL
             const { data: { publicUrl } } = supabase.storage
-                .from('vehicles')
+                .from(bucketName)
                 .getPublicUrl(fileName);
 
             setImages([...images, publicUrl]);
@@ -277,6 +293,79 @@ export default function PostAdScreen() {
 
             {/* Advanced Specs */}
             <Text style={styles.sectionLabel}>Vehicle Specifications</Text>
+
+            <View style={styles.formGroup}>
+                <Text style={styles.label}>Transmission</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                    {['Automatic', 'Manual', 'CVT', 'Tiptronic'].map(opt => (
+                        <TouchableOpacity
+                            key={opt}
+                            style={[styles.chip, transmission === opt && styles.chipSelected]}
+                            onPress={() => setTransmission(opt)}
+                        >
+                            <Text style={[styles.chipText, transmission === opt && styles.chipTextSelected]}>{opt}</Text>
+                        </TouchableOpacity>
+                    ))}
+                </ScrollView>
+            </View>
+
+            <View style={styles.formGroup}>
+                <Text style={styles.label}>Drivetrain</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                    {['FWD', 'RWD', 'AWD', '4WD'].map(opt => (
+                        <TouchableOpacity
+                            key={opt}
+                            style={[styles.chip, drivetrain === opt && styles.chipSelected]}
+                            onPress={() => setDrivetrain(opt)}
+                        >
+                            <Text style={[styles.chipText, drivetrain === opt && styles.chipTextSelected]}>{opt}</Text>
+                        </TouchableOpacity>
+                    ))}
+                </ScrollView>
+            </View>
+
+            <View style={styles.formGroup}>
+                <Text style={styles.label}>Body Type</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                    {['Sedan', 'Coupe', 'Hatchback', 'Wagon', 'SUV', 'Truck', 'Van', 'Motorcycle', 'Heavy Equipment', 'RV'].map(opt => (
+                        <TouchableOpacity
+                            key={opt}
+                            style={[styles.chip, bodyType === opt && styles.chipSelected]}
+                            onPress={() => setBodyType(opt)}
+                        >
+                            <Text style={[styles.chipText, bodyType === opt && styles.chipTextSelected]}>{opt}</Text>
+                        </TouchableOpacity>
+                    ))}
+                </ScrollView>
+            </View>
+
+            <View style={styles.row}>
+                <View style={[styles.formGroup, { flex: 1, marginRight: 8 }]}>
+                    <Text style={styles.label}>Steering</Text>
+                    <View style={styles.chipRow}>
+                        {['RHD', 'LHD'].map(opt => (
+                            <TouchableOpacity
+                                key={opt}
+                                style={[styles.chip, steeringSide === opt && styles.chipSelected]}
+                                onPress={() => setSteeringSide(opt)}
+                            >
+                                <Text style={[styles.chipText, steeringSide === opt && styles.chipTextSelected]}>{opt}</Text>
+                            </TouchableOpacity>
+                        ))}
+                    </View>
+                </View>
+                <View style={[styles.formGroup, { flex: 1, marginLeft: 8 }]}>
+                    <Text style={styles.label}>Seats</Text>
+                    <TextInput
+                        style={styles.input}
+                        placeholder="e.g. 5"
+                        keyboardType="numeric"
+                        value={seats}
+                        onChangeText={setSeats}
+                    />
+                </View>
+            </View>
+
             <View style={styles.row}>
                 <View style={[styles.formGroup, { flex: 1, marginRight: 8 }]}>
                     <Text style={styles.label}>Color</Text>
@@ -287,15 +376,10 @@ export default function PostAdScreen() {
                     <TextInput style={styles.input} placeholder="Gas/Diesel" value={fuel} onChangeText={setFuel} />
                 </View>
             </View>
-            <View style={styles.row}>
-                <View style={[styles.formGroup, { flex: 1, marginRight: 8 }]}>
-                    <Text style={styles.label}>Transmission</Text>
-                    <TextInput style={styles.input} placeholder="Auto/Manual" value={transmission} onChangeText={setTransmission} />
-                </View>
-                <View style={[styles.formGroup, { flex: 1, marginLeft: 8 }]}>
-                    <Text style={styles.label}>Engine CC</Text>
-                    <TextInput style={styles.input} placeholder="e.g. 2000cc" value={engine} onChangeText={setEngine} />
-                </View>
+
+            <View style={styles.formGroup}>
+                <Text style={styles.label}>Engine Size</Text>
+                <TextInput style={styles.input} placeholder="e.g. 2000cc or 2.0L" value={engine} onChangeText={setEngine} />
             </View>
 
             <View style={styles.formGroup}>
@@ -397,7 +481,7 @@ export default function PostAdScreen() {
     );
 
     return (
-        <SafeAreaView style={styles.container}>
+        <View style={[styles.container, { paddingTop: insets.top }]}>
             {/* Nav Header */}
             <View style={styles.navHeader}>
                 <TouchableOpacity onPress={handleBack} style={styles.navButton}>
@@ -416,7 +500,7 @@ export default function PostAdScreen() {
             </View>
 
             {/* Footer Buttons */}
-            <View style={styles.footer}>
+            <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 20) }]}>
                 <TouchableOpacity style={styles.nextButton} onPress={step === 'review' ? handleSubmit : handleNext}>
                     <Text style={styles.nextButtonText}>
                         {step === 'review' ? 'Submit for Approval' : 'Next'}
@@ -424,7 +508,7 @@ export default function PostAdScreen() {
                     {step !== 'review' && <ChevronRight size={20} color="#fff" />}
                 </TouchableOpacity>
             </View>
-        </SafeAreaView>
+        </View>
     );
 }
 
@@ -657,5 +741,31 @@ const styles = StyleSheet.create({
         fontSize: 14,
         color: '#665C20',
         lineHeight: 20,
+    },
+    chipRow: {
+        flexDirection: 'row',
+        gap: 8,
+        paddingVertical: 2,
+    },
+    chip: {
+        paddingHorizontal: 16,
+        paddingVertical: 10,
+        borderRadius: 20,
+        backgroundColor: '#F5F5F5',
+        borderWidth: 1,
+        borderColor: '#E0E0E0',
+    },
+    chipSelected: {
+        backgroundColor: THEME.colors.primary,
+        borderColor: THEME.colors.primary,
+    },
+    chipText: {
+        fontSize: 14,
+        color: THEME.colors.text.secondary,
+        fontWeight: '500',
+    },
+    chipTextSelected: {
+        color: '#fff',
+        fontWeight: 'bold',
     },
 });

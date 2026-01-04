@@ -27,7 +27,9 @@ export default function AdminDashboardScreen() {
         total_vehicles: 0,
         total_parts: 0,
         active_auctions: 0,
-        total_messages: 0
+        total_messages: 0,
+        pending_vehicles: 0,
+        pending_parts: 0
     });
 
     const fetchStats = async () => {
@@ -51,6 +53,34 @@ export default function AdminDashboardScreen() {
 
     useEffect(() => {
         fetchStats();
+
+        // Realtime Subscription
+        const channel = supabase.channel('admin_dashboard_stats')
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicles' }, () => {
+                console.log('Vehicle change detected, updating stats...');
+                fetchStats();
+            })
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'parts' }, () => {
+                console.log('Part change detected, updating stats...');
+                fetchStats();
+            })
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => {
+                console.log('Profile change detected, updating stats...');
+                fetchStats();
+            })
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'bids' }, () => {
+                console.log('Bid change detected, updating stats...');
+                fetchStats();
+            })
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, () => {
+                console.log('Message change detected, updating stats...');
+                fetchStats();
+            })
+            .subscribe();
+
+        return () => {
+            supabase.removeChannel(channel);
+        };
     }, []);
 
     const handleLogout = async () => {
@@ -61,8 +91,6 @@ export default function AdminDashboardScreen() {
                 style: 'destructive',
                 onPress: () => {
                     signOut();
-                    // Navigation handles auth state change automatically usually, 
-                    // or we force navigate to Auth
                 }
             }
         ]);
@@ -84,6 +112,27 @@ export default function AdminDashboardScreen() {
                 contentContainerStyle={styles.content}
                 refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={THEME.colors.primary} />}
             >
+                {/* Pending Approvals Section */}
+                {(stats.pending_vehicles > 0 || stats.pending_parts > 0) && (
+                    <View style={styles.pendingContainer}>
+                        <Text style={styles.sectionTitle}>⚠️ Pending Approval</Text>
+                        <View style={styles.grid}>
+                            <StatCard
+                                title="Pending Vehicles"
+                                value={stats.pending_vehicles}
+                                icon={Car}
+                                color="#FF9800"
+                            />
+                            <StatCard
+                                title="Pending Parts"
+                                value={stats.pending_parts}
+                                icon={Wrench}
+                                color="#FF9800"
+                            />
+                        </View>
+                    </View>
+                )}
+
                 {/* Metrics Grid */}
                 <Text style={styles.sectionTitle}>Overview</Text>
                 <View style={styles.grid}>
@@ -94,13 +143,13 @@ export default function AdminDashboardScreen() {
                         color="#4A90E2"
                     />
                     <StatCard
-                        title="Vehicles"
+                        title="Live Vehicles"
                         value={stats.total_vehicles}
                         icon={Car}
                         color="#50E3C2"
                     />
                     <StatCard
-                        title="Parts"
+                        title="Live Parts"
                         value={stats.total_parts}
                         icon={Wrench}
                         color="#F5A623"
@@ -254,5 +303,11 @@ const styles = StyleSheet.create({
     actionDesc: {
         fontSize: 14,
         color: THEME.colors.text.secondary,
+    },
+    pendingContainer: {
+        marginBottom: 8,
+        backgroundColor: '#FFF3E0',
+        padding: 5,
+        borderRadius: 12,
     },
 });

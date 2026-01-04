@@ -5,12 +5,14 @@ import { ActivityIndicator, View } from 'react-native';
 
 import LoginScreen from '../screens/auth/LoginScreen';
 import SignupScreen from '../screens/auth/SignupScreen';
+import VerifyEmailScreen from '../screens/auth/VerifyEmailScreen';
 import CompleteProfileScreen from '../screens/auth/CompleteProfileScreen';
 import MainTabNavigator from './MainTabNavigator';
 
 import VehicleDetailScreen from '../screens/main/VehicleDetailScreen';
 import PartDetailScreen from '../screens/main/PartsDetailScreen';
 import AuctionDetailScreen from '../screens/main/AuctionDetailScreen';
+import ChatScreen from '../screens/main/ChatScreen';
 import NegotiationScreen from '../screens/main/NegotiationScreen';
 import AdminDashboardScreen from '../screens/admin/AdminDashboardScreen';
 import AddListingScreen from '../screens/admin/AddListingScreen';
@@ -32,6 +34,7 @@ function AuthNavigator() {
         <AuthStack.Navigator screenOptions={{ headerShown: false }}>
             <AuthStack.Screen name="Login" component={LoginScreen} />
             <AuthStack.Screen name="Signup" component={SignupScreen} />
+            <AuthStack.Screen name="VerifyEmail" component={VerifyEmailScreen} />
         </AuthStack.Navigator>
     );
 }
@@ -63,6 +66,7 @@ export default function RootNavigator() {
                             <Stack.Screen name="VehicleDetail" component={VehicleDetailScreen} />
                             <Stack.Screen name="PartDetail" component={PartDetailScreen} />
                             <Stack.Screen name="AuctionDetail" component={AuctionDetailScreen} />
+                            <Stack.Screen name="Chat" component={ChatScreen} options={{ headerShown: false }} />
                             <Stack.Screen name="Negotiation" component={NegotiationScreen} />
                             <Stack.Screen name="AdminDashboard" component={AdminDashboardScreen} />
                             <Stack.Screen name="AddListing" component={AddListingScreen} />
@@ -70,6 +74,7 @@ export default function RootNavigator() {
                             <Stack.Screen name="ManageListings" component={ManageListingsScreen} />
                             <Stack.Screen name="PostAd" component={PostAdScreen} />
                             <Stack.Screen name="FinalizeAuction" component={FinalizeAuctionScreen} />
+                            <Stack.Screen name="CompleteProfile" component={CompleteProfileScreen} />
                         </>
                     ) : (
                         <Stack.Screen name="CompleteProfile" component={CompleteProfileScreen} />

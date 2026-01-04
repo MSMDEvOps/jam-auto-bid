@@ -22,6 +22,8 @@ export interface Part {
     seller_id?: string; // Added for compatibility with DB
     seller_phone?: string;
     created_at?: string;
+    view_count?: number;
+    seller_name?: string; // Appended via join
 }
 
 export const DUMMY_PARTS: Part[] = [

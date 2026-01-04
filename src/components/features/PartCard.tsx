@@ -22,7 +22,8 @@ export default function PartCard({ part, onPress }: PartCardProps) {
         return '$' + amount.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
     };
 
-    const getConditionColor = (condition: string) => {
+    const getConditionColor = (condition: string | null | undefined) => {
+        if (!condition) return THEME.colors.status.warning;
         if (condition.includes('New')) return THEME.colors.status.success;
         if (condition.includes('Like New')) return THEME.colors.primary;
         if (condition.includes('Good')) return THEME.colors.status.info;
@@ -35,7 +36,10 @@ export default function PartCard({ part, onPress }: PartCardProps) {
             onPress={handlePress}
             activeOpacity={0.9}
         >
-            <Image source={{ uri: part.image_url }} style={styles.image} />
+            <Image
+                source={{ uri: part.images?.[0] || part.image_url || 'https://via.placeholder.com/150' }}
+                style={styles.image}
+            />
 
             <View style={styles.badgeContainer}>
                 <View style={[styles.badge, { backgroundColor: getConditionColor(part.condition) }]}>
@@ -54,6 +58,12 @@ export default function PartCard({ part, onPress }: PartCardProps) {
                 <Text style={styles.price}>{formatCurrency(part.price)}</Text>
 
                 <View style={styles.footer}>
+                    {part.seller_name && (
+                        <View style={styles.sellerRow}>
+                            <Text style={styles.sellerLabel}>Seller:</Text>
+                            <Text style={styles.sellerName}>{part.seller_name}</Text>
+                        </View>
+                    )}
                     <View style={styles.infoRow}>
                         <Tag size={14} color={THEME.colors.text.secondary} />
                         <Text style={styles.infoText}>MPN: {part.part_number}</Text>
@@ -138,5 +148,20 @@ const styles = StyleSheet.create({
         fontSize: 12,
         color: THEME.colors.text.secondary,
         fontWeight: '500',
+    },
+    sellerRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        marginBottom: 6,
+    },
+    sellerLabel: {
+        fontSize: 11,
+        color: '#888',
+    },
+    sellerName: {
+        fontSize: 11,
+        fontWeight: '600',
+        color: THEME.colors.text.primary,
     },
 });

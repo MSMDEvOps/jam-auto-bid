@@ -8,9 +8,22 @@ export interface Vehicle {
     model: string;
     mileage: number;
     image: string;
+    images?: string[]; // Added to support multi-image array from DB
     location: string;
+    view_count?: number;
     endTime?: string; // For auctions
     bids?: number;
+    seller_id?: string;
+    // New Fields
+    drivetrain?: string;
+    seats?: number;
+    body_type?: string;
+    steering_side?: 'LHD' | 'RHD';
+    features?: string[];
+    engine_size?: string; // Included in schema, adding to type explicitly if missing
+    transmission?: string;
+    color?: string;
+    seller_name?: string; // Appended by join
 }
 
 export const DUMMY_VEHICLES: Vehicle[] = [

@@ -29,8 +29,8 @@ export default function SignupScreen() {
         if (error) {
             Alert.alert('Signup Failed', error.message);
         } else {
-            Alert.alert('Success', 'Check your email for the confirmation link!');
-            navigation.goBack();
+            Alert.alert('Success', 'Please check your email for the verification code.');
+            navigation.navigate('VerifyEmail', { email });
         }
     };
 

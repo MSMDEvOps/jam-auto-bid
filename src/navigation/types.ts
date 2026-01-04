@@ -1,6 +1,7 @@
 export type AuthStackParamList = {
     Login: undefined;
     Signup: undefined;
+    VerifyEmail: { email: string };
 };
 
 export type RootStackParamList = {
@@ -8,6 +9,7 @@ export type RootStackParamList = {
     Main: undefined;
     VehicleDetail: { vehicle: import('../data/dummyVehicles').Vehicle };
     PartDetail: { part: import('../data/dummyParts').Part };
+    Chat: { conversationId?: string; recipientId?: string; subject?: string };
     AuctionDetail: { vehicle: import('../data/dummyVehicles').Vehicle };
     Negotiation: {
         vehicle?: import('../data/dummyVehicles').Vehicle;

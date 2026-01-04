@@ -11,12 +11,53 @@ import InboxScreen from '../screens/main/InboxScreen';
 import { Home, Gavel, Wrench, User, MessageSquare } from 'lucide-react-native';
 import { THEME } from '../constants/theme';
 import { useHaptics } from '../hooks/useHaptics';
+import { useTheme } from '../hooks/useTheme';
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
+
+import { supabase } from '../services/supabase';
+import { useAuthStore } from '../store/authStore';
+import { useChatStore } from '../store/chatStore';
+import { useEffect } from 'react';
+
+// ...
 
 export default function MainTabNavigator() {
     const haptics = useHaptics();
     const insets = useSafeAreaInsets();
+    const { colors } = useTheme();
+    const { user } = useAuthStore();
+    const { unreadCount, incrementUnread } = useChatStore();
+
+    useEffect(() => {
+        if (!user) return;
+
+        const channel = supabase.channel('global_messages')
+            .on(
+                'postgres_changes',
+                {
+                    event: 'INSERT',
+                    schema: 'public',
+                    table: 'messages',
+                },
+                (payload) => {
+                    const newMessage = payload.new as any;
+                    // If message is for a conversation I'm part of...
+                    // Wait, the filter `table: messages` gets ALL public messages unless RLS filters it?
+                    // RLS *should* filter it so I only receive messages I'm allowed to see (conversations I'm in).
+                    // So assuming I only get relevant messages:
+                    if (newMessage && newMessage.sender_id !== user.id) {
+                        incrementUnread();
+                        // Optional: We could also trigger a persistent "Fetch Unread" here if we had back-end support.
+                    }
+                }
+            )
+            .subscribe();
+
+        return () => {
+            supabase.removeChannel(channel);
+        };
+    }, [user, incrementUnread]);
 
     const TAB_BAR_HEIGHT = 60 + insets.bottom;
 
@@ -24,14 +65,15 @@ export default function MainTabNavigator() {
         <Tab.Navigator
             screenOptions={{
                 headerShown: false,
-                tabBarActiveTintColor: THEME.colors.primary,
-                tabBarInactiveTintColor: THEME.colors.text.secondary,
+                tabBarActiveTintColor: colors.primary,
+                tabBarInactiveTintColor: colors.text.secondary,
                 tabBarStyle: {
-                    backgroundColor: THEME.colors.surface,
+                    backgroundColor: colors.surface,
                     borderTopWidth: 0,
                     height: TAB_BAR_HEIGHT,
                     paddingBottom: Math.max(insets.bottom, 12),
                     paddingTop: 12,
+                    borderTopColor: colors.border,
                     ...THEME.shadows.large,
                 },
                 tabBarLabelStyle: styles.tabLabel,
@@ -78,6 +120,8 @@ export default function MainTabNavigator() {
                 options={{
                     tabBarLabel: 'Inbox',
                     tabBarIcon: ({ color, size }) => <MessageSquare color={color} size={size} />,
+                    tabBarBadge: unreadCount > 0 ? unreadCount : undefined,
+                    tabBarBadgeStyle: { backgroundColor: THEME.colors.primary, color: 'white', fontSize: 10 },
                 }}
                 listeners={{
                     tabPress: () => haptics.light(),

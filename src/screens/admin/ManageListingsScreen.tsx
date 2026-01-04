@@ -4,6 +4,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { THEME } from '../../constants/theme';
 import { supabase } from '../../services/supabase';
 import { CheckCircle, XCircle, Trash2, Edit, AlertCircle } from 'lucide-react-native';
+import { getDisplayName } from '../../utils/userUtils';
 
 export default function ManageListingsScreen() {
     const [activeTab, setActiveTab] = useState<'live' | 'pending'>('live');
@@ -13,20 +14,38 @@ export default function ManageListingsScreen() {
     const fetchListings = useCallback(async () => {
         setLoading(true);
         try {
-            let query = supabase
+            // Fetch Vehicles
+            let vehicleQuery = supabase
                 .from('vehicles')
-                .select('*')
+                .select('*, seller:profiles(full_name, email, phone_number, account_type, business_name)')
+                .order('created_at', { ascending: false });
+
+            // Fetch Parts
+            let partQuery = supabase
+                .from('parts')
+                .select('*, seller:profiles(full_name, email, phone_number, account_type, business_name)')
                 .order('created_at', { ascending: false });
 
             if (activeTab === 'pending') {
-                query = query.eq('status', 'pending');
+                vehicleQuery = vehicleQuery.eq('status', 'pending');
+                partQuery = partQuery.eq('status', 'pending');
             } else {
-                query = query.neq('status', 'pending');
+                vehicleQuery = vehicleQuery.neq('status', 'pending');
+                partQuery = partQuery.neq('status', 'pending');
             }
 
-            const { data, error } = await query;
-            if (error) throw error;
-            setListings(data || []);
+            const [vehicles, parts] = await Promise.all([vehicleQuery, partQuery]);
+
+            if (vehicles.error) throw vehicles.error;
+            if (parts.error) throw parts.error;
+
+            // Combine and tag
+            const combined = [
+                ...(vehicles.data || []).map(v => ({ ...v, type: 'vehicle' })),
+                ...(parts.data || []).map(p => ({ ...p, type: 'part' }))
+            ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
+            setListings(combined);
 
         } catch (error: any) {
             console.error('Error fetching listings:', error);
@@ -42,12 +61,13 @@ export default function ManageListingsScreen() {
         }, [fetchListings])
     );
 
-    const handleApprove = async (id: string) => {
+    const handleApprove = async (item: any) => {
         try {
+            const table = item.type === 'part' ? 'parts' : 'vehicles';
             const { error } = await supabase
-                .from('vehicles')
+                .from(table)
                 .update({ status: 'approved' })
-                .eq('id', id);
+                .eq('id', item.id);
 
             if (error) throw error;
             Alert.alert('Success', 'Listing approved!');
@@ -57,7 +77,7 @@ export default function ManageListingsScreen() {
         }
     };
 
-    const handleReject = async (id: string) => {
+    const handleReject = async (item: any) => {
         Alert.alert(
             'Reject Listing',
             'Are you sure you want to reject this listing? It will be deleted.',
@@ -68,10 +88,11 @@ export default function ManageListingsScreen() {
                     style: 'destructive',
                     onPress: async () => {
                         try {
+                            const table = item.type === 'part' ? 'parts' : 'vehicles';
                             const { error } = await supabase
-                                .from('vehicles')
+                                .from(table)
                                 .delete()
-                                .eq('id', id);
+                                .eq('id', item.id);
 
                             if (error) throw error;
                             fetchListings();
@@ -91,10 +112,23 @@ export default function ManageListingsScreen() {
                 style={styles.image}
             />
             <View style={styles.cardContent}>
-                <Text style={styles.cardTitle}>{item.title}</Text>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                    <Text style={styles.cardTitle}>{item.title}</Text>
+                    <View style={[styles.typeBadge, { backgroundColor: item.type === 'vehicle' ? '#E3F2FD' : '#FFF3E0' }]}>
+                        <Text style={[styles.typeText, { color: item.type === 'vehicle' ? '#1565C0' : '#EF6C00' }]}>
+                            {item.type === 'vehicle' ? 'Vehicle' : 'Part'}
+                        </Text>
+                    </View>
+                </View>
+
                 <Text style={styles.cardSubtitle}>
-                    {item.year} {item.make} {item.model} • ${item.price?.toLocaleString()}
+                    {item.type === 'vehicle' ? `${item.year} ${item.make} ${item.model}` : item.category} • ${item.price?.toLocaleString()}
                 </Text>
+
+                {item.seller && (
+                    <Text style={styles.sellerText}>By: {getDisplayName(item.seller) || item.seller.email}</Text>
+                )}
+
                 {item.ad_reference && (
                     <Text style={styles.refCode}>Ref: {item.ad_reference}</Text>
                 )}
@@ -114,14 +148,14 @@ export default function ManageListingsScreen() {
                     <>
                         <TouchableOpacity
                             style={[styles.actionBtn, { backgroundColor: '#E8F5E9' }]}
-                            onPress={() => handleApprove(item.id)}
+                            onPress={() => handleApprove(item)}
                         >
                             <CheckCircle size={20} color="green" />
                             <Text style={[styles.actionText, { color: 'green' }]}>Approve</Text>
                         </TouchableOpacity>
                         <TouchableOpacity
                             style={[styles.actionBtn, { backgroundColor: '#FFEBEE' }]}
-                            onPress={() => handleReject(item.id)}
+                            onPress={() => handleReject(item)}
                         >
                             <XCircle size={20} color="red" />
                             <Text style={[styles.actionText, { color: 'red' }]}>Reject</Text>
@@ -293,5 +327,21 @@ const styles = StyleSheet.create({
         marginTop: 12,
         fontSize: 16,
         color: '#999',
+    },
+    typeBadge: {
+        paddingHorizontal: 6,
+        paddingVertical: 2,
+        borderRadius: 4,
+        alignSelf: 'flex-start',
+    },
+    typeText: {
+        fontSize: 10,
+        fontWeight: 'bold',
+    },
+    sellerText: {
+        fontSize: 12,
+        color: THEME.colors.text.secondary,
+        fontStyle: 'italic',
+        marginTop: 2,
     },
 });

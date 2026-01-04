@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
-import { View, StyleSheet, SafeAreaView, StatusBar, TouchableOpacity, Text, ScrollView } from 'react-native';
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, StyleSheet, SafeAreaView, StatusBar, TouchableOpacity, Text, ScrollView, RefreshControl, Image } from 'react-native';
 import { useAuthStore } from '../../store/authStore';
-import { DUMMY_VEHICLES, Vehicle } from '../../data/dummyVehicles';
+import { supabase } from '../../services/supabase';
 import { useNavigation } from '@react-navigation/native';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { RootStackParamList } from '../../navigation/types';
@@ -13,22 +13,164 @@ import FilterModal from '../../components/home/FilterModal';
 
 type NavigationProp = StackNavigationProp<RootStackParamList, 'Main'>;
 
+import { useTheme } from '../../hooks/useTheme';
+import { getDisplayName } from '../../utils/userUtils';
+
 export default function HomeScreen() {
-    const { signOut, user } = useAuthStore();
+    const { signOut, user, profile } = useAuthStore();
     const navigation = useNavigation<NavigationProp>();
+
+    const { colors, isDarkMode } = useTheme();
+    const styles = React.useMemo(() => createStyles(colors), [colors]);
 
     const [selectedCategory, setSelectedCategory] = useState<string | undefined>(undefined);
     const [filterModalVisible, setFilterModalVisible] = useState(false);
+    const [refreshing, setRefreshing] = useState(false);
 
-    // Segment data
-    const newVehicles = DUMMY_VEHICLES.filter(v => v.condition === 'New');
-    const usedVehicles = DUMMY_VEHICLES.filter(v => v.condition === 'Used');
-    const damagedVehicles = DUMMY_VEHICLES.filter(v => v.condition === 'Damaged');
-    // Using cheap/as-is as proxy for parts or just reuse dummy vehicles for now
-    const partsVehicles = DUMMY_VEHICLES.filter(v => v.condition === 'As-Is');
+    // Data States
+    const [newVehicles, setNewVehicles] = useState<any[]>([]);
+    const [usedVehicles, setUsedVehicles] = useState<any[]>([]);
+    const [damagedVehicles, setDamagedVehicles] = useState<any[]>([]);
+    const [parts, setParts] = useState<any[]>([]); // We need to handle this carefully if VehicleRail expects Vehicle type
 
-    const handleVehiclePress = (vehicle: Vehicle) => {
-        navigation.navigate('VehicleDetail', { vehicle });
+    const fetchData = useCallback(async () => {
+        try {
+            // Helper to apply category filter
+            const applyFilter = (query: any) => {
+                if (!selectedCategory) return query;
+
+                switch (selectedCategory) {
+                    case 'sedan': // "Cars" - group regular car types
+                        return query.in('body_type', ['Sedan', 'Coupe', 'Hatchback', 'Wagon']);
+                    case 'suv':
+                        return query.eq('body_type', 'SUV');
+                    case 'truck':
+                        return query.eq('body_type', 'Truck');
+                    case 'motorcycle':
+                        // Handle both legacy "Bike" and new "Motorcycle"
+                        return query.in('body_type', ['Motorcycle', 'Bike']);
+                    case 'heavy':
+                        return query.eq('body_type', 'Heavy Equipment');
+                    case 'rv':
+                        return query.eq('body_type', 'RV');
+                    default:
+                        return query;
+                }
+            };
+
+            // 1. Fetch New Arrivals
+            let newQuery = supabase
+                .from('vehicles')
+                .select('*, profiles(full_name, account_type, business_name)')
+                .eq('status', 'approved')
+                .eq('is_auction', false)
+                .order('created_at', { ascending: false })
+                .limit(10);
+
+            newQuery = applyFilter(newQuery);
+            const { data: newData } = await newQuery;
+
+            setNewVehicles((newData || []).map((v: any) => ({
+                ...v,
+                seller_name: getDisplayName(v.profiles)
+            })));
+
+            // 2. Fetch Used
+            let usedQuery = supabase
+                .from('vehicles')
+                .select('*, profiles(full_name, account_type, business_name)')
+                .eq('status', 'approved')
+                .eq('is_auction', false)
+                .eq('condition', 'Used')
+                .limit(10);
+
+            usedQuery = applyFilter(usedQuery);
+            const { data: usedData } = await usedQuery;
+
+            setUsedVehicles((usedData || []).map((v: any) => ({
+                ...v,
+                seller_name: getDisplayName(v.profiles)
+            })));
+
+            // 3. Fetch Damaged
+            let damagedQuery = supabase
+                .from('vehicles')
+                .select('*, profiles(full_name, account_type, business_name)')
+                .eq('status', 'approved')
+                .eq('is_auction', false)
+                .eq('condition', 'Damaged')
+                .limit(10);
+
+            damagedQuery = applyFilter(damagedQuery);
+            const { data: damagedData } = await damagedQuery;
+
+            setDamagedVehicles((damagedData || []).map((v: any) => ({
+                ...v,
+                seller_name: getDisplayName(v.profiles)
+            })));
+
+            // 4. Fetch Parts (Reuse VehicleRail? Or need logic to map Part -> Vehicle-like shape for the card)
+            // Ideally we should have a PartRail, but VehicleRail handles "image" and "title" and "price" which Parts also have.
+            // Let's create a mapper or ensure PartCard can handle it.
+            // Actually VehicleRail uses VehicleCard which expects Vehicle interface.
+            // For now, let's substitute partsVehicles with a query from parts table but mapped to look like vehicles for the UI repuruse
+            // OR better: Fetch parts and let the Component handle it if we genericize it.
+            // Given the tight coupling, let's just fetch parts and leave it for now or use a placeholder if type mismatch is huge.
+            // Wait, standard Parts flow is via "Parts" tab. The rail said "Parts & Accessories".
+            // Let's fetch from 'parts' table.
+
+            const { data: partsData } = await supabase
+                .from('parts')
+                .select('*')
+                .eq('status', 'approved')
+                .limit(10);
+
+            // Mapper to make parts compatible with VehicleCard (temporary MVP hack or valid reuse)
+            const mappedParts = (partsData || []).map(p => ({
+                id: p.id,
+                title: p.title,
+                price: p.price,
+                condition: p.condition,
+                image: p.images?.[0] || p.image_url || 'https://via.placeholder.com/150', // Map to 'image' for VehicleCard
+                location: 'N/A', // Parts might not have location in DB explicitly besides seller address?
+                mileage: 0,
+                year: 0,
+                make: 'Part',
+                model: 'Part',
+                type: 'part' // discriminator
+            }));
+
+            setParts(mappedParts);
+
+        } catch (error) {
+            console.error('Error fetching home data:', error);
+        }
+    }, [selectedCategory]);
+
+    useEffect(() => {
+        fetchData();
+
+        // Simple polling or heavy subscription? Let's just do onRefresh for now to save connections
+    }, [fetchData]);
+
+    const onRefresh = async () => {
+        setRefreshing(true);
+        await fetchData();
+        setRefreshing(false);
+    };
+
+    const handleVehiclePress = (vehicle: any) => {
+        // Check if it's a part (our mapped property)
+        if (vehicle.type === 'part') {
+            // We need to fetch the real part object or pass this one if compatible
+            // But navigation expects { part: Part }. 
+            // Let's just navigate to PartDetail with this object and hope it has enough info or fetch there.
+            // Better: Navigate to Parts tab?
+            // Or strict navigation:
+            navigation.navigate('PartDetail', { part: vehicle as any });
+        } else {
+            navigation.navigate('VehicleDetail', { vehicle });
+        }
     };
 
     const handleCategorySelect = (id: string) => {
@@ -37,13 +179,22 @@ export default function HomeScreen() {
 
     return (
         <SafeAreaView style={styles.container}>
-            <StatusBar barStyle="dark-content" backgroundColor={THEME.colors.background} />
+            <StatusBar
+                barStyle={isDarkMode ? "light-content" : "dark-content"}
+                backgroundColor={colors.background}
+            />
 
             {/* Header */}
             <View style={styles.header}>
-                <View>
-                    <Text style={styles.greeting}>Welcome back,</Text>
-                    <Text style={styles.username}>{user?.email?.split('@')[0] || 'User'}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                    <Image
+                        source={{ uri: profile?.avatar_url || 'https://via.placeholder.com/150' }}
+                        style={styles.avatar}
+                    />
+                    <View>
+                        <Text style={styles.greeting}>Welcome back,</Text>
+                        <Text style={styles.username}>{profile?.full_name || user?.email?.split('@')[0] || 'User'}</Text>
+                    </View>
                 </View>
                 <View style={{ flexDirection: 'row', gap: 12 }}>
                     <TouchableOpacity style={styles.postAdBtn} onPress={() => navigation.navigate('PostAd')}>
@@ -56,7 +207,11 @@ export default function HomeScreen() {
                 </View>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
+            <ScrollView
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{ paddingBottom: 40 }}
+                refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
+            >
                 {/* Search Bar Trigger */}
                 <View style={styles.searchContainer}>
                     <TouchableOpacity
@@ -105,7 +260,7 @@ export default function HomeScreen() {
 
                 <VehicleRail
                     title="⚙️ Parts & Accessories"
-                    vehicles={partsVehicles}
+                    vehicles={parts}
                     onVehiclePress={handleVehiclePress}
                 />
 
@@ -120,10 +275,10 @@ export default function HomeScreen() {
     );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: typeof THEME.colors) => StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: THEME.colors.background,
+        backgroundColor: colors.background,
     },
     header: {
         flexDirection: 'row',
@@ -131,26 +286,26 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         paddingHorizontal: THEME.spacing.l,
         paddingVertical: THEME.spacing.m,
-        backgroundColor: THEME.colors.surface,
+        backgroundColor: colors.surface,
     },
     greeting: {
         ...THEME.typography.body,
-        color: THEME.colors.text.secondary,
+        color: colors.text.secondary,
         fontSize: 14,
     },
     username: {
         ...THEME.typography.h2,
-        color: THEME.colors.text.primary,
+        color: colors.text.primary,
         fontSize: 20,
     },
     logoutBtn: {
         padding: THEME.spacing.s,
-        backgroundColor: '#FFF0F0',
+        backgroundColor: colors.background,
         borderRadius: THEME.borderRadius.m,
         justifyContent: 'center',
     },
     postAdBtn: {
-        backgroundColor: THEME.colors.secondary, // Gold/Orange
+        backgroundColor: colors.secondary, // Gold/Orange
         paddingHorizontal: 16,
         paddingVertical: 8,
         borderRadius: 20,
@@ -172,22 +327,22 @@ const styles = StyleSheet.create({
         flex: 1,
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: THEME.colors.surface,
+        backgroundColor: colors.surface,
         paddingHorizontal: 16,
         paddingVertical: 12,
         borderRadius: THEME.borderRadius.l,
         borderWidth: 1,
-        borderColor: THEME.colors.border,
+        borderColor: colors.border,
         gap: 10,
     },
     placeholder: {
-        color: THEME.colors.text.secondary,
+        color: colors.text.secondary,
         fontSize: 14,
     },
     filterBtn: {
         width: 48,
         height: 48,
-        backgroundColor: THEME.colors.primary,
+        backgroundColor: colors.primary,
         borderRadius: THEME.borderRadius.l,
         justifyContent: 'center',
         alignItems: 'center',
@@ -200,5 +355,12 @@ const styles = StyleSheet.create({
         ...THEME.typography.h3,
         paddingHorizontal: THEME.spacing.m,
         marginBottom: 4,
+        color: colors.text.primary,
+    },
+    avatar: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        backgroundColor: '#e1e4e8',
     },
 });

@@ -61,6 +61,27 @@ export const SHADOWS = {
     },
 };
 
+export const DARK_COLORS = {
+    primary: '#00B33A',    // Slightly brighter green for dark mode
+    secondary: '#FFD700',
+    tertiary: '#FFFFFF',   // White text
+    background: '#121212', // Dark background
+    surface: '#1E1E1E',    // Dark surface
+    text: {
+        primary: '#E0E0E0',
+        secondary: '#A0A0A0',
+        light: '#121212',
+        accent: '#00B33A',
+    },
+    status: {
+        error: '#EF5350',
+        success: '#66BB6A',
+        warning: '#FFEE58',
+        info: '#42A5F5',
+    },
+    border: '#333333',
+};
+
 export const THEME = {
     colors: COLORS,
     spacing: SPACING,

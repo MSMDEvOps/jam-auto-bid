@@ -17,6 +17,7 @@ interface AuthState {
     checkSession: () => Promise<void>;
     signInWithPassword: (email: string, password: string) => Promise<boolean>;
     completeSignup: (password: string) => Promise<boolean>;
+    refreshProfile: () => Promise<void>;
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
@@ -156,6 +157,24 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             isLoading: false
         }));
         return true;
+    },
+    refreshProfile: async () => {
+        const user = get().user;
+        if (!user) return;
+
+        try {
+            const { data: profile, error } = await supabase
+                .from('profiles')
+                .select('*')
+                .eq('id', user.id)
+                .single();
+
+            if (profile) {
+                set({ profile });
+            }
+        } catch (error) {
+            console.error('Error refreshing profile:', error);
+        }
     },
     signInWithPassword: async (email, password) => {
         set({ isLoading: true });

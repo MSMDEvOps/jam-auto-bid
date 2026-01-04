@@ -19,8 +19,12 @@ interface CategoryRailProps {
     selectedCategory?: string;
 }
 
+import { useTheme } from '../../hooks/useTheme';
+
 export default function CategoryRail({ onSelectCategory, selectedCategory }: CategoryRailProps) {
     const haptics = useHaptics();
+    const { colors } = useTheme();
+    const styles = React.useMemo(() => createStyles(colors), [colors]);
 
     const handlePress = (id: string) => {
         haptics.light();
@@ -45,7 +49,7 @@ export default function CategoryRail({ onSelectCategory, selectedCategory }: Cat
                         <View
                             style={[
                                 styles.iconBox,
-                                { backgroundColor: isSelected ? THEME.colors.primary : color }
+                                { backgroundColor: isSelected ? colors.primary : color }
                             ]}
                         >
                             <Icon
@@ -63,7 +67,7 @@ export default function CategoryRail({ onSelectCategory, selectedCategory }: Cat
     );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: typeof THEME.colors) => StyleSheet.create({
     container: {
         paddingHorizontal: THEME.spacing.m,
         paddingVertical: THEME.spacing.m,
@@ -84,10 +88,10 @@ const styles = StyleSheet.create({
     label: {
         fontSize: 12,
         fontWeight: '600',
-        color: THEME.colors.text.secondary,
+        color: colors.text.secondary,
     },
     labelSelected: {
-        color: THEME.colors.primary,
+        color: colors.primary,
         fontWeight: '700',
     },
 });

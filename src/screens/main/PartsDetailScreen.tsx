@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, Image, TouchableOpacity, Dimensions, Alert, Linking, StatusBar } from 'react-native';
 import { RouteProp, useRoute, useNavigation } from '@react-navigation/native';
 import { RootStackParamList } from '../../navigation/types';
-import { ArrowLeft, MessageSquare, Phone, Share2, Heart, Tag, Wrench, Car, MapPin } from 'lucide-react-native';
+import { ArrowLeft, MessageSquare, Phone, Share2, Heart, Tag, Wrench, Car, MapPin, Edit } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { THEME } from '../../constants/theme';
 import { useAuthStore } from '../../store/authStore';
 import { supabase } from '../../services/supabase';
@@ -11,21 +12,43 @@ type RouteProps = RouteProp<RootStackParamList, 'PartDetail'>;
 
 const { width } = Dimensions.get('window');
 
+import { getDisplayName } from '../../utils/userUtils';
+
+// ...
+
 export default function PartDetailScreen() {
     const route = useRoute<RouteProps>();
     const navigation = useNavigation<any>();
-    const { part } = route.params;
+    const insets = useSafeAreaInsets();
+    const { part: initialPart } = route.params;
     const { user } = useAuthStore();
 
-    // In a real app we'd fetch fresh data, but params are okay for MVP
-    // If the part object from params is partial, fetch full here.
-    // For now assuming full object passed.
-
+    // State to hold the full part data (starts with params, updates with fetch)
+    const [part, setPart] = useState<any>(initialPart);
     const [activeImageIndex, setActiveImageIndex] = useState(0);
 
-    // Mock seller for now as parts table might not have profile joined yet in simple fetch
-    // In real fetch we would join profiles
-    const sellerName = 'Part Seller';
+    // Fetch fresh data including seller profile
+    React.useEffect(() => {
+        const fetchPartDetails = async () => {
+            try {
+                const { data, error } = await supabase
+                    .from('parts')
+                    .select('*, profiles(full_name, account_type, business_name)')
+                    .eq('id', initialPart.id)
+                    .single();
+
+                if (error) throw error;
+                if (data) {
+                    setPart(data);
+                }
+            } catch (error) {
+                console.error('Error fetching part details:', error);
+            }
+        };
+        fetchPartDetails();
+    }, [initialPart.id]);
+
+    const sellerName = getDisplayName(part.profiles) || (part as any).seller_name || 'Part Seller';
 
     const handleMessageSeller = async () => {
         if (!user) {
@@ -42,22 +65,10 @@ export default function PartDetailScreen() {
         }
 
         // Navigate to Negotiation Screen
-        // We need to find or create conversation ID. 
-        // NegotiationScreen handles fetching/creating if we pass subjectId and otherUserName
-        // But ideally we pass conversationId to avoid logic duplication.
-        // Let's rely on NegotiationScreen's "smart" init if we pass subject info?
-        // Actually NegotiationScreen expects conversationId or it fails usually.
-        // Let's check logic in NegotiationScreen... 
-        // Logic check: The previous updates allowed passing subjectId/Type to NegotiationScreen to auto-init?
-        // Checking types.ts: Yes.
-
         navigation.navigate('Negotiation', {
             otherUserName: sellerName,
             subjectId: part.id,
             subjectType: 'part',
-            // passing vehicle object for context if needed, but here it's a part... 
-            // NegotiationScreen might need update to handle 'part' object display provided in params?
-            // For now, ID is enough to fetch context or start chat.
         });
     };
 
@@ -149,6 +160,14 @@ export default function PartDetailScreen() {
                         </View>
                     </View>
 
+                    {/* Seller Info */}
+                    <View style={{ marginTop: 20, marginBottom: 10, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <Text style={{ ...THEME.typography.caption, color: THEME.colors.text.secondary }}>Sold by:</Text>
+                        <Text style={{ ...THEME.typography.body, fontWeight: 'bold', color: THEME.colors.text.primary }}>
+                            {sellerName}
+                        </Text>
+                    </View>
+
                     <View style={styles.divider} />
 
                     {/* Description */}
@@ -184,14 +203,26 @@ export default function PartDetailScreen() {
             </ScrollView>
 
             {/* Sticky Action Footer */}
-            <View style={styles.footer}>
-                <TouchableOpacity style={styles.callButton} onPress={handleCallSeller}>
-                    <Phone size={24} color={THEME.colors.primary} />
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.messageButton} onPress={handleMessageSeller}>
-                    <MessageSquare size={20} color="#fff" style={{ marginRight: 8 }} />
-                    <Text style={styles.messageButtonText}>Message Seller</Text>
-                </TouchableOpacity>
+            <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 20) }]}>
+                {user?.id === part.seller_id ? (
+                    <TouchableOpacity
+                        style={[styles.messageButton, { backgroundColor: THEME.colors.text.secondary }]}
+                        onPress={() => Alert.alert('Manage Listing', 'Edit/Delete functionality coming soon.')}
+                    >
+                        <Edit size={20} color="#fff" style={{ marginRight: 8 }} />
+                        <Text style={styles.messageButtonText}>Manage Listing</Text>
+                    </TouchableOpacity>
+                ) : (
+                    <>
+                        <TouchableOpacity style={styles.callButton} onPress={handleCallSeller}>
+                            <Phone size={24} color={THEME.colors.primary} />
+                        </TouchableOpacity>
+                        <TouchableOpacity style={styles.messageButton} onPress={handleMessageSeller}>
+                            <MessageSquare size={20} color="#fff" style={{ marginRight: 8 }} />
+                            <Text style={styles.messageButtonText}>Message Seller</Text>
+                        </TouchableOpacity>
+                    </>
+                )}
             </View>
         </View>
     );
@@ -333,7 +364,6 @@ const styles = StyleSheet.create({
         left: 0,
         right: 0,
         padding: 20,
-        paddingBottom: 40,
         backgroundColor: '#fff',
         borderTopWidth: 1,
         borderTopColor: '#eee',

@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, Image, TouchableOpacity, TextInput, Alert, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
 import { RouteProp, useRoute, useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackParamList } from '../../navigation/types';
 import { ArrowLeft, Clock, DollarSign, AlertCircle } from 'lucide-react-native';
 import { THEME } from '../../constants/theme';
 import { supabase } from '../../services/supabase';
 import { useAuthStore } from '../../store/authStore';
+import { getDisplayName } from '../../utils/userUtils';
 
 type RouteProps = RouteProp<RootStackParamList, 'AuctionDetail'>;
 
@@ -22,6 +24,7 @@ interface Bid {
 export default function AuctionDetailScreen() {
     const route = useRoute<RouteProps>();
     const navigation = useNavigation();
+    const insets = useSafeAreaInsets();
     const { vehicle: initialVehicle } = route.params;
     const { user } = useAuthStore();
 
@@ -53,7 +56,7 @@ export default function AuctionDetailScreen() {
             // 2. Get Bids
             const { data: bidsData } = await supabase
                 .from('bids')
-                .select('*, profiles(full_name)')
+                .select('*, profiles(full_name, account_type, business_name)')
                 .eq('vehicle_id', vehicle.id)
                 .order('amount', { ascending: false });
 
@@ -226,7 +229,7 @@ export default function AuctionDetailScreen() {
                             <View key={bid.id} style={styles.bidRow}>
                                 <View style={styles.bidderInfo}>
                                     <Text style={styles.bidUser}>
-                                        {bid.bidder_id === user?.id ? 'You' : bid.profiles?.full_name || 'Anonymous'}
+                                        {bid.bidder_id === user?.id ? 'You' : getDisplayName(bid.profiles)}
                                     </Text>
                                     <Text style={styles.bidTime}>
                                         {new Date(bid.created_at).toLocaleTimeString()}
@@ -241,7 +244,7 @@ export default function AuctionDetailScreen() {
 
             {/* Bidding Controls (Only if Active) */}
             {vehicle.status === 'active' && timeLeft !== 'Auction Ended' && (
-                <View style={styles.footer}>
+                <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 20) }]}>
                     <View style={styles.inputWrapper}>
                         <DollarSign size={20} color="#666" />
                         <TextInput
@@ -405,7 +408,6 @@ const styles = StyleSheet.create({
         borderTopColor: '#eee',
         flexDirection: 'row',
         gap: 15,
-        paddingBottom: 40,
         backgroundColor: '#fff',
     },
     inputWrapper: {

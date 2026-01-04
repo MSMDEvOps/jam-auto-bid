@@ -13,13 +13,19 @@ const QUICK_CATEGORIES = [
     { id: 'all', label: 'All', icon: <Wrench size={20} color="#fff" />, color: THEME.colors.primary },
     { id: 'Body', label: 'Body', icon: <Car size={20} color="#fff" />, color: '#5C6BC0' },
     { id: 'Engine', label: 'Engine', icon: <Cog size={20} color="#fff" />, color: '#78909C' },
-    { id: 'Maintenance', label: 'Maint.', icon: <Disc size={20} color="#fff" />, color: '#E53935' }, // Changed from Brakes to map to DB properly
+    { id: 'Maintenance', label: 'Maint.', icon: <Disc size={20} color="#fff" />, color: '#E53935' },
     { id: 'Wheels', label: 'Wheels', icon: <CircleDot size={20} color="#fff" />, color: '#43A047' },
     { id: 'Electrical', label: 'Electric', icon: <Zap size={20} color="#fff" />, color: '#FDD835' },
 ];
 
+import { useTheme } from '../../hooks/useTheme';
+import { getDisplayName } from '../../utils/userUtils';
+
 export default function PartsScreen() {
     const navigation = useNavigation<StackNavigationProp<RootStackParamList>>();
+    const { colors, isDarkMode } = useTheme();
+    const styles = React.useMemo(() => createStyles(colors), [colors]);
+
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedCategory, setSelectedCategory] = useState('all');
 
@@ -32,8 +38,8 @@ export default function PartsScreen() {
         try {
             let query = supabase
                 .from('parts')
-                .select('*')
-                .eq('status', 'active')
+                .select('*, profiles(full_name, account_type, business_name)')
+                .eq('status', 'approved')
                 .order('created_at', { ascending: false });
 
             // Apply Category Filter if not All
@@ -50,7 +56,12 @@ export default function PartsScreen() {
             const { data, error } = await query;
             if (error) throw error;
 
-            setParts(data || []);
+            const mappedData = (data || []).map((item: any) => ({
+                ...item,
+                seller_name: getDisplayName(item.profiles)
+            }));
+
+            setParts(mappedData);
 
         } catch (error) {
             console.error('Error fetching parts:', error);
@@ -60,9 +71,19 @@ export default function PartsScreen() {
     }, [selectedCategory, searchQuery]);
 
     useEffect(() => {
-        // Debounce search slightly or just fetch on effect
-        // For simplicity, fetch immediately but maybe debounce in real app
         fetchParts();
+
+        // Realtime Subscription for Parts
+        const channel = supabase.channel('parts_list_updates')
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'parts' }, () => {
+                console.log('Parts inventory changed, refreshing...');
+                fetchParts(); // Re-fetch parts when any change happens (insert/update/delete)
+            })
+            .subscribe();
+
+        return () => {
+            supabase.removeChannel(channel);
+        };
     }, [fetchParts]);
 
     const onRefresh = async () => {
@@ -77,7 +98,7 @@ export default function PartsScreen() {
 
     return (
         <SafeAreaView style={styles.container}>
-            <StatusBar barStyle="dark-content" backgroundColor={THEME.colors.background} />
+            <StatusBar barStyle={isDarkMode ? "light-content" : "dark-content"} backgroundColor={colors.background} />
 
             <View style={styles.header}>
                 <Text style={styles.headerTitle}>Parts & Accessories</Text>
@@ -86,16 +107,16 @@ export default function PartsScreen() {
             <ScrollView
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={styles.scrollContent}
-                refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={THEME.colors.primary} />}
+                refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
             >
                 {/* Search Bar */}
                 <View style={styles.searchContainer}>
                     <View style={styles.searchWrapper}>
-                        <Search size={20} color={THEME.colors.text.secondary} />
+                        <Search size={20} color={colors.text.secondary} />
                         <TextInput
                             style={styles.searchInput}
                             placeholder="Search parts, tires, accessories..."
-                            placeholderTextColor={THEME.colors.text.secondary}
+                            placeholderTextColor={colors.text.secondary}
                             value={searchQuery}
                             onChangeText={setSearchQuery} // Trigger re-fetch via useEffect dependency
                         />
@@ -120,7 +141,7 @@ export default function PartsScreen() {
                             </View>
                             <Text style={[
                                 styles.catLabel,
-                                selectedCategory === cat.id && { color: THEME.colors.primary, fontWeight: '700' }
+                                selectedCategory === cat.id && { color: colors.primary, fontWeight: '700' }
                             ]}>
                                 {cat.label}
                             </Text>
@@ -135,7 +156,7 @@ export default function PartsScreen() {
 
                 <View style={styles.grid}>
                     {loading && !refreshing ? (
-                        <ActivityIndicator size="large" color={THEME.colors.primary} style={{ marginTop: 20, width: '100%' }} />
+                        <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 20, width: '100%' }} />
                     ) : parts.length > 0 ? (
                         parts.map((part) => (
                             <View key={part.id} style={styles.gridItem}>
@@ -156,19 +177,19 @@ export default function PartsScreen() {
     );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: typeof THEME.colors) => StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: THEME.colors.background,
+        backgroundColor: colors.background,
     },
     header: {
         padding: THEME.spacing.m,
-        backgroundColor: THEME.colors.surface,
+        backgroundColor: colors.surface,
         ...THEME.shadows.small,
     },
     headerTitle: {
         ...THEME.typography.h2,
-        color: THEME.colors.text.primary,
+        color: colors.text.primary,
     },
     scrollContent: {
         paddingBottom: 80,
@@ -182,24 +203,24 @@ const styles = StyleSheet.create({
         flex: 1,
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: THEME.colors.surface,
+        backgroundColor: colors.surface,
         borderRadius: THEME.borderRadius.l,
         paddingHorizontal: 12,
         height: 48,
         borderWidth: 1,
-        borderColor: THEME.colors.border,
+        borderColor: colors.border,
         gap: 8,
     },
     searchInput: {
         flex: 1,
         height: '100%',
         fontSize: 14,
-        color: THEME.colors.text.primary,
+        color: colors.text.primary,
     },
     filterBtn: {
         width: 48,
         height: 48,
-        backgroundColor: THEME.colors.primary,
+        backgroundColor: colors.primary,
         borderRadius: THEME.borderRadius.l,
         justifyContent: 'center',
         alignItems: 'center',
@@ -210,6 +231,7 @@ const styles = StyleSheet.create({
         marginLeft: THEME.spacing.m,
         marginBottom: THEME.spacing.s,
         marginTop: 10,
+        color: colors.text.primary,
     },
     categoriesContainer: {
         paddingHorizontal: THEME.spacing.m,
@@ -230,7 +252,7 @@ const styles = StyleSheet.create({
     },
     catLabel: {
         fontSize: 12,
-        color: THEME.colors.text.secondary,
+        color: colors.text.secondary,
         fontWeight: '500',
     },
     grid: {
@@ -252,11 +274,11 @@ const styles = StyleSheet.create({
     emptyText: {
         fontSize: 18,
         fontWeight: 'bold',
-        color: THEME.colors.text.secondary,
+        color: colors.text.secondary,
         marginTop: 10,
     },
     emptySubText: {
         fontSize: 14,
-        color: THEME.colors.text.light,
+        color: colors.text.secondary,
     }
 });

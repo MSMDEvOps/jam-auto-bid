@@ -1,240 +1,146 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, ActivityIndicator } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
-import { useAuthStore } from '../../store/authStore';
-import { supabase } from '../../services/supabase';
-import { THEME } from '../../constants/theme';
+import React, { useState, useCallback } from 'react';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, RefreshControl } from 'react-native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { StackNavigationProp } from '@react-navigation/stack';
+import { RootStackParamList } from '../../navigation/types';
 import { MessageSquare } from 'lucide-react-native';
+import { THEME } from '../../constants/theme';
+import { useTheme } from '../../hooks/useTheme';
+import { supabase } from '../../services/supabase';
+import { useAuthStore } from '../../store/authStore';
+import { useChatStore } from '../../store/chatStore';
 
-interface Conversation {
-    id: string;
-    participant_a: string;
-    participant_b: string;
-    last_message: string;
-    updated_at: string;
-    subject_type: 'vehicle' | 'part';
-    other_user?: {
-        full_name: string;
-        avatar_url: string;
-    };
-}
+type NavProp = StackNavigationProp<RootStackParamList>;
 
 export default function InboxScreen() {
-    const navigation = useNavigation();
+    const navigation = useNavigation<NavProp>();
+    const { colors } = useTheme();
     const { user } = useAuthStore();
-    const [conversations, setConversations] = useState<Conversation[]>([]);
+    const { resetUnread } = useChatStore();
+
+    const [conversations, setConversations] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
 
-    useEffect(() => {
-        fetchConversations();
+    const fetchConversations = useCallback(async () => {
+        if (!user) return;
 
-        // Subscribe to realtime updates
-        const channel = supabase
-            .channel('public:conversations')
-            .on(
-                'postgres_changes',
-                { event: '*', schema: 'public', table: 'conversations' },
-                () => fetchConversations()
-            )
-            .subscribe();
-
-        return () => {
-            supabase.removeChannel(channel);
-        };
-    }, []);
-
-    const fetchConversations = async () => {
         try {
-            if (!user) return;
-
-            // Fetch conversations where I am participant A or B
+            // Fetch conversations
             const { data, error } = await supabase
                 .from('conversations')
-                .select('*')
+                .select(`*`)
                 .or(`participant_a.eq.${user.id},participant_b.eq.${user.id}`)
                 .order('updated_at', { ascending: false });
 
             if (error) throw error;
 
-            // Enrich with other user's profile
+            // Enrich
             const enriched = await Promise.all(data.map(async (conv) => {
                 const otherUserId = conv.participant_a === user.id ? conv.participant_b : conv.participant_a;
-                const { data: profile } = await supabase
-                    .from('profiles')
-                    .select('full_name, avatar_url')
-                    .eq('id', otherUserId)
-                    .single();
-
-                return { ...conv, other_user: profile };
+                const { data: profile } = await supabase.from('profiles').select('full_name, avatar_url').eq('id', otherUserId).single();
+                return {
+                    ...conv,
+                    otherUser: profile || { full_name: 'Unknown User' }
+                };
             }));
 
             setConversations(enriched);
         } catch (error) {
-            console.error('Error fetching inbox:', error);
+            console.error('Error fetching conversations:', error);
         } finally {
             setLoading(false);
         }
+    }, [user]);
+
+    useFocusEffect(
+        useCallback(() => {
+            resetUnread(); // Clear badge when viewing inbox
+            fetchConversations();
+            const channel = supabase.channel('inbox_updates')
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'conversations' }, () => fetchConversations())
+                .subscribe();
+            return () => { supabase.removeChannel(channel); };
+        }, [fetchConversations, resetUnread])
+    );
+
+    const onRefresh = async () => {
+        setRefreshing(true);
+        await fetchConversations();
+        setRefreshing(false);
     };
 
-    const renderItem = ({ item }: { item: Conversation }) => (
+    const handlePress = (conv: any) => {
+        navigation.navigate('Chat', {
+            conversationId: conv.id,
+            recipientId: conv.participant_a === user?.id ? conv.participant_b : conv.participant_a,
+            subject: conv.otherUser.full_name
+        });
+    };
+
+    const renderItem = ({ item }: { item: any }) => (
         <TouchableOpacity
-            style={styles.card}
-            onPress={() => (navigation as any).navigate('Negotiation', {
-                conversationId: item.id,
-                otherUserName: item.other_user?.full_name
-            })}
+            style={[styles.item, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            onPress={() => handlePress(item)}
         >
             <Image
-                source={{ uri: item.other_user?.avatar_url || 'https://via.placeholder.com/50' }}
+                source={{ uri: item.otherUser?.avatar_url || 'https://via.placeholder.com/50' }}
                 style={styles.avatar}
             />
             <View style={styles.content}>
-                <View style={styles.header}>
-                    <Text style={styles.name}>{item.other_user?.full_name || 'Unknown User'}</Text>
-                    <Text style={styles.time}>
-                        {new Date(item.updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                <View style={styles.topRow}>
+                    <Text style={[styles.name, { color: colors.text.primary }]}>{item.otherUser?.full_name}</Text>
+                    <Text style={[styles.time, { color: colors.text.secondary }]}>
+                        {new Date(item.updated_at).toLocaleDateString()}
                     </Text>
                 </View>
-                <View style={styles.subtextContainer}>
-                    {item.subject_type && (
-                        <View style={styles.badge}>
-                            <Text style={styles.badgeText}>{item.subject_type.toUpperCase()}</Text>
-                        </View>
-                    )}
-                    <Text style={styles.message} numberOfLines={1}>{item.last_message || 'Start chatting...'}</Text>
+                <View style={styles.bottomRow}>
+                    <Text style={[styles.message, { color: colors.text.secondary }]} numberOfLines={1}>
+                        {item.last_message || 'Start chatting...'}
+                    </Text>
                 </View>
             </View>
         </TouchableOpacity>
     );
 
-    if (loading) {
-        return (
-            <View style={styles.center}>
-                <ActivityIndicator color={THEME.colors.primary} size="large" />
-            </View>
-        );
-    }
-
     return (
-        <View style={styles.container}>
-            <View style={styles.screenHeader}>
-                <Text style={styles.title}>Inbox</Text>
+        <View style={[styles.container, { backgroundColor: colors.background }]}>
+            <View style={[styles.header, { backgroundColor: colors.surface }]}>
+                <Text style={[styles.headerTitle, { color: colors.text.primary }]}>Messages</Text>
             </View>
 
-            {conversations.length === 0 ? (
-                <View style={styles.emptyState}>
-                    <MessageSquare size={48} color="#ccc" />
-                    <Text style={styles.emptyText}>No messages yet</Text>
-                    <Text style={styles.emptySubtext}>Contact a seller to start negotiating!</Text>
-                </View>
-            ) : (
-                <FlatList
-                    data={conversations}
-                    renderItem={renderItem}
-                    keyExtractor={item => item.id}
-                    contentContainerStyle={styles.list}
-                />
-            )}
+            <FlatList
+                data={conversations}
+                renderItem={renderItem}
+                keyExtractor={item => item.id}
+                contentContainerStyle={styles.list}
+                refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
+                ListEmptyComponent={
+                    !loading ? (
+                        <View style={styles.emptyContainer}>
+                            <MessageSquare size={48} color={colors.text.secondary} />
+                            <Text style={[styles.emptyText, { color: colors.text.secondary }]}>No messages yet</Text>
+                        </View>
+                    ) : null
+                }
+            />
         </View>
     );
 }
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: '#f8f9fa',
-    },
-    center: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    screenHeader: {
-        padding: 20,
-        backgroundColor: '#fff',
-        borderBottomWidth: 1,
-        borderBottomColor: '#eee',
-    },
-    title: {
-        fontSize: 24,
-        fontWeight: 'bold',
-        color: '#333',
-    },
-    list: {
-        padding: 15,
-    },
-    card: {
-        flexDirection: 'row',
-        backgroundColor: '#fff',
-        padding: 15,
-        borderRadius: 12,
-        marginBottom: 10,
-        alignItems: 'center',
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.05,
-        shadowRadius: 2,
-        elevation: 2,
-    },
-    avatar: {
-        width: 50,
-        height: 50,
-        borderRadius: 25,
-        backgroundColor: '#eee',
-    },
-    content: {
-        flex: 1,
-        marginLeft: 15,
-    },
-    header: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        marginBottom: 4,
-    },
-    name: {
-        fontWeight: '600',
-        fontSize: 16,
-        color: '#333',
-    },
-    time: {
-        fontSize: 12,
-        color: '#999',
-    },
-    subtextContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
-    badge: {
-        backgroundColor: '#f0f0f0',
-        paddingHorizontal: 6,
-        paddingVertical: 2,
-        borderRadius: 4,
-        marginRight: 6,
-    },
-    badgeText: {
-        fontSize: 10,
-        fontWeight: 'bold',
-        color: '#666',
-    },
-    message: {
-        color: '#666',
-        flex: 1,
-    },
-    emptyState: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: 40,
-    },
-    emptyText: {
-        fontSize: 18,
-        fontWeight: 'bold',
-        color: '#333',
-        marginTop: 15,
-    },
-    emptySubtext: {
-        color: '#666',
-        textAlign: 'center',
-        marginTop: 5,
-    },
+    container: { flex: 1 },
+    header: { padding: THEME.spacing.m, ...THEME.shadows.small, zIndex: 1 },
+    headerTitle: { ...THEME.typography.h2 },
+    list: { padding: THEME.spacing.m },
+    item: { flexDirection: 'row', padding: 12, borderRadius: 12, marginBottom: 10, borderWidth: 1, alignItems: 'center' },
+    avatar: { width: 50, height: 50, borderRadius: 25, marginRight: 12, backgroundColor: '#eee' },
+    content: { flex: 1 },
+    topRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
+    name: { fontSize: 16, fontWeight: '700' },
+    time: { fontSize: 12 },
+    bottomRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    message: { fontSize: 14, flex: 1 },
+    emptyContainer: { alignItems: 'center', marginTop: 60, opacity: 0.7 },
+    emptyText: { marginTop: 16, fontSize: 18, fontWeight: 'bold' },
 });

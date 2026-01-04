@@ -12,7 +12,12 @@ interface VehicleRailProps {
     onSeeAllPress?: () => void;
 }
 
+import { useTheme } from '../../hooks/useTheme';
+
 export default function VehicleRail({ title, vehicles, onVehiclePress, onSeeAllPress }: VehicleRailProps) {
+    const { colors } = useTheme();
+    const styles = React.useMemo(() => createStyles(colors), [colors]);
+
     if (!vehicles || vehicles.length === 0) return null;
 
     return (
@@ -22,7 +27,7 @@ export default function VehicleRail({ title, vehicles, onVehiclePress, onSeeAllP
                 {onSeeAllPress && (
                     <TouchableOpacity style={styles.seeAllBtn} onPress={onSeeAllPress}>
                         <Text style={styles.seeAllText}>See All</Text>
-                        <ArrowRight size={16} color={THEME.colors.primary} />
+                        <ArrowRight size={16} color={colors.primary} />
                     </TouchableOpacity>
                 )}
             </View>
@@ -38,6 +43,7 @@ export default function VehicleRail({ title, vehicles, onVehiclePress, onSeeAllP
                         <VehicleCard
                             vehicle={item}
                             onPress={onVehiclePress}
+                            imageWidth={280}
                         // We might need to adjust card style for horizontal responsiveness
                         // but existing VehicleCard is flexible width
                         />
@@ -48,7 +54,7 @@ export default function VehicleRail({ title, vehicles, onVehiclePress, onSeeAllP
     );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: typeof THEME.colors) => StyleSheet.create({
     container: {
         marginBottom: THEME.spacing.l,
     },
@@ -61,7 +67,7 @@ const styles = StyleSheet.create({
     },
     title: {
         ...THEME.typography.h3,
-        color: THEME.colors.text.primary,
+        color: colors.text.primary,
     },
     seeAllBtn: {
         flexDirection: 'row',
@@ -71,7 +77,7 @@ const styles = StyleSheet.create({
     seeAllText: {
         fontSize: 14,
         fontWeight: '600',
-        color: THEME.colors.primary,
+        color: colors.primary,
     },
     listContent: {
         paddingHorizontal: THEME.spacing.m,
